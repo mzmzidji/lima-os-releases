@@ -11,6 +11,9 @@ on:
         description: Branche du code à publier
         default: claude/sessions-bail-1796475595
         required: true
+  push:
+    branches: [main]
+    paths: [LANCER]
 permissions:
   contents: write
 concurrency: publier
@@ -27,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: mzmzidji/lima-os
-          ref: ${{ inputs.branche }}
+          ref: ${{ inputs.branche || 'claude/sessions-bail-1796475595' }}
           token: ${{ secrets.LIMA_SRC_TOKEN }}
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -73,7 +76,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la dist
-          test -f dist/latest.yml || { echo "Windows non construit : rien n'est publié"; exit 1; }
+          test -f dist/latest.yml || test -f dist/latest-mac.yml || { echo "Rien de construit : rien n'est publié"; exit 1; }
           V=$(grep '^version:' dist/latest.yml | awk '{print $2}')
-          if gh release view "v$V" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "v$V existe déjà : augmente la version"; exit 1; fi
-          gh release create "v$V" dist/* -R "$GITHUB_REPOSITORY" --title "LIMA OS $V" --notes "Mise à jour automatique de LIMA OS $V." --latest
+          R="$GITHUB_REPOSITORY"
+          if gh release view "v$V" -R "$R" >/dev/null 2>&1; then
+            # Version déjà publiée (ex. Windows seul) : on complète avec les fichiers Mac et on retire les anciens
+            ls dist | grep -q latest-mac.yml || { echo "Rien de nouveau à ajouter"; exit 0; }
+            gh release upload "v$V" dist/*mac* -R "$R" --clobber
+            for a in $(gh release view "v$V" -R "$R" --json assets --jq '.assets[].name' | grep mac | grep -v -- "-$V-" | grep -v latest-mac.yml); do gh release delete-asset "v$V" "$a" -R "$R" -y; done
+          else
+            gh release create "v$V" dist/* -R "$R" --title "LIMA OS $V" --notes "Mise à jour automatique de LIMA OS $V." --latest
+          fi
