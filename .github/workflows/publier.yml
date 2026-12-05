@@ -1,0 +1,79 @@
+# Publie une nouvelle version de LIMA OS : construit Windows + Mac depuis le dépôt privé du code, puis crée la
+# release ici. Tous les LIMA installés la trouvent seuls (vérification toutes les 4 h) et s'installent à la fermeture.
+# Dépôt public : minutes GitHub Actions gratuites et illimitées. Lancer : onglet Actions › Publier LIMA OS › Run workflow.
+# Secret requis (une seule fois) : LIMA_SRC_TOKEN = jeton GitHub en lecture seule sur mzmzidji/lima-os.
+# Le code n'est jamais publié ici : seuls les installeurs le sont.
+name: Publier LIMA OS
+on:
+  workflow_dispatch:
+    inputs:
+      branche:
+        description: Branche du code à publier
+        default: claude/sessions-bail-1796475595
+        required: true
+permissions:
+  contents: write
+concurrency: publier
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    continue-on-error: ${{ matrix.os != 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mzmzidji/lima-os
+          ref: ${{ inputs.branche }}
+          token: ${{ secrets.LIMA_SRC_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Configuration publique (adresse du serveur + clé publique de l'app, jamais la clé secrète)
+        shell: bash
+        run: printf 'SUPABASE_URL=https://adgyekkycrdpvvynaldo.supabase.co\nSUPABASE_ANON_KEY=%s\n' "${{ secrets.SUPABASE_ANON_KEY }}" > .env
+      - run: npx electron-vite build
+      - run: node scripts/check-secrets.mjs
+      - name: Installeur
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          LIMA_UPDATE_URL: https://adgyekkycrdpvvynaldo.supabase.co/storage/v1/object/authenticated/releases
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then npx electron-builder --mac --publish never; else npx electron-builder --win --publish never; fi
+      - run: rm -f .env
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lima-${{ runner.os }}
+          retention-days: 1
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.exe
+            release/*.blockmap
+            release/latest*.yml
+  publier:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release (les postes installés se mettent à jour seuls)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          test -f dist/latest.yml || { echo "Windows non construit : rien n'est publié"; exit 1; }
+          V=$(grep '^version:' dist/latest.yml | awk '{print $2}')
+          if gh release view "v$V" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "v$V existe déjà : augmente la version"; exit 1; fi
+          gh release create "v$V" dist/* -R "$GITHUB_REPOSITORY" --title "LIMA OS $V" --notes "Mise à jour automatique de LIMA OS $V." --latest
