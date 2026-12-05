@@ -1,0 +1,45 @@
+# Publie des installeurs déjà construits, déposés en morceaux (< 100 Mo, limite de Git) sur la branche « publication ».
+# Déclenché par le fichier GO. Vérifie l'empreinte SHA-512 de latest.yml avant de publier, garde les fichiers Mac
+# de la version précédente si aucun nouveau n'est fourni, puis supprime la branche.
+name: Publier les fichiers déposés
+on:
+  push:
+    branches: [publication]
+    paths: [GO]
+permissions:
+  contents: write
+concurrency: publier
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: publication
+      - name: Reconstituer et vérifier
+        run: |
+          mkdir dist
+          for f in $(ls parts | sed 's/\.part[0-9]*$//' | sort -u); do cat $(ls parts/$f.part* | sort -V) > "dist/$f"; done
+          cp latest.yml *.blockmap dist/ 2>/dev/null || true
+          ls -la dist
+          EXE=$(grep '^path:' dist/latest.yml | awk '{print $2}')
+          WANT=$(grep '^sha512:' dist/latest.yml | awk '{print $2}')
+          GOT=$(openssl dgst -sha512 -binary "dist/$EXE" | base64 -w0)
+          [ "$WANT" = "$GOT" ] || { echo "Empreinte différente : rien n'est publié"; exit 1; }
+      - name: Fichiers Mac de la version précédente
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls dist | grep -q 'latest-mac.yml' || gh release download -R "$GITHUB_REPOSITORY" -D dist -p 'latest-mac.yml' -p '*mac*' || true
+      - name: Release (les postes installés se mettent à jour seuls)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep '^version:' dist/latest.yml | awk '{print $2}')
+          if gh release view "v$V" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "v$V existe déjà"; exit 1; fi
+          gh release create "v$V" dist/* -R "$GITHUB_REPOSITORY" --title "LIMA OS $V" --notes "Mise à jour automatique de LIMA OS $V." --latest
+      - name: Nettoyage
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git push origin --delete publication || true
