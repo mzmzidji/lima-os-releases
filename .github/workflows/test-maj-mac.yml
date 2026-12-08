@@ -1,0 +1,67 @@
+# Test réel sur un Mac de GitHub (gratuit, dépôt public) : la mise à jour automatique Mac de LIMA OS.
+# L'app installée dans Applications doit ouvrir la version plus récente rangée dans son dossier de données, puis se
+# fermer ; la version rangée doit démarrer et se marquer « ok ». Rien n'est publié.
+name: Tester la MAJ Mac
+on:
+  workflow_dispatch:
+    inputs:
+      branche:
+        description: Branche du code à tester
+        required: true
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mzmzidji/lima-os
+          ref: ${{ inputs.branche }}
+          token: ${{ secrets.LIMA_SRC_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx electron-vite build
+      - name: App construite (sans dmg)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --mac dir --x64 --publish never
+      - name: Installer dans Applications + ranger une « nouvelle version »
+        run: |
+          set -e
+          APP=$(ls -d release/mac*/"LIMA OS.app" | head -1)
+          sudo rm -rf "/Applications/LIMA OS.app"
+          ditto "$APP" "/Applications/LIMA OS.app"
+          V=$(node -p "require('./package.json').version")
+          NEXT=$(node -p "const v='$V'.split('.').map(Number); v[2]++; v.join('.')")
+          DATA="$HOME/Library/Application Support/LIMA OS/versions/$NEXT"
+          mkdir -p "$DATA"
+          ditto "$APP" "$DATA/LIMA OS.app"
+          echo "NEXT=$NEXT" >> $GITHUB_ENV
+      - name: Lancer comme l'utilisateur (icône)
+        run: |
+          open "/Applications/LIMA OS.app"
+          sleep 45
+          echo "--- processus LIMA :"; ps -axo pid,command | grep "LIMA OS.app/Contents/MacOS/LIMA OS" | grep -v grep || true
+          DATA="$HOME/Library/Application Support/LIMA OS/versions/$NEXT"
+          echo "--- dossier rangé :"; ls -la "$DATA"
+          echo "--- journal d'erreurs :"; cat "$HOME/Library/Application Support/LIMA OS/lima-errors.log" 2>/dev/null | tail -20 || true
+          ps -axo command | grep -v grep | grep -q "versions/$NEXT/LIMA OS.app/Contents/MacOS/LIMA OS" || { echo "ÉCHEC : la version rangée ne tourne pas"; exit 1; }
+          if ps -axo command | grep -v grep | grep -q "^/Applications/LIMA OS.app/Contents/MacOS/LIMA OS"; then echo "ÉCHEC : l'app d'Applications ne s'est pas fermée"; exit 1; fi
+          test -f "$DATA/ok" || { echo "ÉCHEC : la version rangée ne s'est pas marquée ok"; exit 1; }
+          echo "OK : Applications a ouvert la version rangée, qui tourne et s'est marquée ok"
+      - name: Relancer : toujours la version rangée, sans boucle
+        run: |
+          pkill -f "LIMA OS.app/Contents/MacOS/LIMA OS" || true
+          sleep 3
+          open "/Applications/LIMA OS.app"
+          sleep 25
+          N=$(ps -axo command | grep -v grep | grep -c "versions/$NEXT/LIMA OS.app/Contents/MacOS/LIMA OS$" || true)
+          echo "instances de la version rangée : $N"
+          test "$N" = "1" || { echo "ÉCHEC : attendu 1 instance"; exit 1; }
+          echo "OK"
