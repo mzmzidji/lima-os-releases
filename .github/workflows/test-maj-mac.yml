@@ -55,7 +55,7 @@ jobs:
           if ps -axo command | grep -v grep | grep -q "^/Applications/LIMA OS.app/Contents/MacOS/LIMA OS"; then echo "ÉCHEC : l'app d'Applications ne s'est pas fermée"; exit 1; fi
           test -f "$DATA/ok" || { echo "ÉCHEC : la version rangée ne s'est pas marquée ok"; exit 1; }
           echo "OK : Applications a ouvert la version rangée, qui tourne et s'est marquée ok"
-      - name: Relancer : toujours la version rangée, sans boucle
+      - name: "Relancer, toujours la version rangée, sans boucle"
         run: |
           pkill -f "LIMA OS.app/Contents/MacOS/LIMA OS" || true
           sleep 3
