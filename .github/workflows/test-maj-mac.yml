@@ -39,7 +39,7 @@ jobs:
           ditto "$APP" "/Applications/LIMA OS.app"
           V=$(node -p "require('./package.json').version")
           NEXT=$(node -p "const v='$V'.split('.').map(Number); v[2]++; v.join('.')")
-          DATA="$HOME/Library/Application Support/LIMA OS/versions/$NEXT"
+          DATA="$HOME/Library/Application Support/lima-os/versions/$NEXT"
           mkdir -p "$DATA"
           ditto "$APP" "$DATA/LIMA OS.app"
           echo "NEXT=$NEXT" >> $GITHUB_ENV
@@ -48,9 +48,9 @@ jobs:
           open "/Applications/LIMA OS.app"
           sleep 45
           echo "--- processus LIMA :"; ps -axo pid,command | grep "LIMA OS.app/Contents/MacOS/LIMA OS" | grep -v grep || true
-          DATA="$HOME/Library/Application Support/LIMA OS/versions/$NEXT"
+          DATA="$HOME/Library/Application Support/lima-os/versions/$NEXT"
           echo "--- dossier rangé :"; ls -la "$DATA"
-          echo "--- journal d'erreurs :"; cat "$HOME/Library/Application Support/LIMA OS/lima-errors.log" 2>/dev/null | tail -20 || true
+          echo "--- journal d'erreurs :"; cat "$HOME/Library/Application Support/lima-os/lima-errors.log" 2>/dev/null | tail -20 || true
           ps -axo command | grep -v grep | grep -q "versions/$NEXT/LIMA OS.app/Contents/MacOS/LIMA OS" || { echo "ÉCHEC : la version rangée ne tourne pas"; exit 1; }
           if ps -axo command | grep -v grep | grep -q "^/Applications/LIMA OS.app/Contents/MacOS/LIMA OS"; then echo "ÉCHEC : l'app d'Applications ne s'est pas fermée"; exit 1; fi
           test -f "$DATA/ok" || { echo "ÉCHEC : la version rangée ne s'est pas marquée ok"; exit 1; }
